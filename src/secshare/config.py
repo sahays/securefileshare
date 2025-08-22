@@ -12,7 +12,6 @@ class Config(BaseModel):
     
     project_id: str = Field(..., description="Google Cloud project ID")
     bucket_name: str = Field(..., description="GCS bucket name")
-    credentials_path: Optional[str] = Field(None, description="Path to service account JSON")
     default_expiry: str = Field("1h", description="Default expiration time for URLs")
     max_upload_size: str = Field("100MB", description="Maximum upload size")
     
@@ -35,17 +34,6 @@ class Config(BaseModel):
         
         return self
     
-    @field_validator('credentials_path', mode='before')
-    @classmethod
-    def validate_credentials_path(cls, v):
-        """Validate credentials path if provided."""
-        if v is not None:
-            path = Path(v).expanduser()
-            if not path.exists():
-                raise ValueError(f"Credentials file not found: {v}")
-            if not path.is_file():
-                raise ValueError(f"Credentials path is not a file: {v}")
-        return v
 
 
 class ConfigManager:
@@ -78,7 +66,6 @@ class ConfigManager:
         env_config = {
             'project_id': os.getenv('SECSHARE_PROJECT_ID'),
             'bucket_name': os.getenv('SECSHARE_BUCKET_NAME') or os.getenv('SECSHARE_BUCKET'),
-            'credentials_path': os.getenv('SECSHARE_CREDENTIALS_PATH') or os.getenv('GOOGLE_APPLICATION_CREDENTIALS'),
             'default_expiry': os.getenv('SECSHARE_DEFAULT_EXPIRY'),
             'max_upload_size': os.getenv('SECSHARE_MAX_UPLOAD_SIZE'),
         }
@@ -98,10 +85,7 @@ class ConfigManager:
         """Save configuration to file."""
         self.config_dir.mkdir(exist_ok=True)
         
-        # Don't save credentials_path if it comes from environment
         config_dict = config.model_dump()
-        if os.getenv('GOOGLE_APPLICATION_CREDENTIALS'):
-            config_dict.pop('credentials_path', None)
         
         try:
             with open(self.config_file, 'w') as f:
@@ -116,8 +100,18 @@ class ConfigManager:
     
     def update_config(self, **kwargs) -> Config:
         """Update configuration with new values."""
-        current_config = self.get_config()
-        updated_data = current_config.model_dump()
+        try:
+            current_config = self.get_config()
+            updated_data = current_config.model_dump()
+        except ValueError:
+            # No existing config, start with minimal defaults
+            updated_data = {
+                "project_id": "",
+                "bucket_name": "",
+                "default_expiry": "1h",
+                "max_upload_size": "100MB"
+            }
+        
         updated_data.update(kwargs)
         
         new_config = Config(**updated_data)
@@ -138,9 +132,6 @@ class ConfigManager:
             config = self.get_config()
             config_dict = config.model_dump()
             
-            # Sanitize sensitive information
-            if config_dict.get('credentials_path'):
-                config_dict['credentials_path'] = f"***{config_dict['credentials_path'][-20:]}"
             
             # Add source information
             sources = {}
@@ -151,8 +142,6 @@ class ConfigManager:
                 'SECSHARE_PROJECT_ID',
                 'SECSHARE_BUCKET_NAME', 
                 'SECSHARE_BUCKET',
-                'SECSHARE_CREDENTIALS_PATH',
-                'GOOGLE_APPLICATION_CREDENTIALS',
                 'SECSHARE_DEFAULT_EXPIRY',
                 'SECSHARE_MAX_UPLOAD_SIZE'
             ]

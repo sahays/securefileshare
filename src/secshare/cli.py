@@ -16,7 +16,7 @@ from .config import ConfigManager, Config, parse_duration, parse_size
 from .gcs import GCSClient
 
 
-console = Console()
+console = Console(width=None, legacy_windows=False)
 
 
 def get_gcs_client(config_manager: ConfigManager) -> GCSClient:
@@ -25,12 +25,11 @@ def get_gcs_client(config_manager: ConfigManager) -> GCSClient:
         config = config_manager.get_config()
         return GCSClient(
             project_id=config.project_id,
-            bucket_name=config.bucket_name,
-            credentials_path=config.credentials_path
+            bucket_name=config.bucket_name
         )
     except ValueError as e:
         console.print(f"[red]Configuration error: {e}[/red]")
-        console.print("\n[yellow]Run 'secshare config set --help' to configure[/yellow]")
+        console.print("\n[yellow]Run 'gcloud auth application-default login' then 'secshare config set --project-id PROJECT --bucket BUCKET'[/yellow]")
         sys.exit(1)
 
 
@@ -50,10 +49,9 @@ def config():
 @config.command("set")
 @click.option("--project-id", help="Google Cloud project ID")
 @click.option("--bucket", "--bucket-name", help="GCS bucket name")
-@click.option("--credentials", "--credentials-path", help="Path to service account JSON file")
 @click.option("--default-expiry", help="Default expiration time (e.g., 1h, 30m, 2d)")
 @click.option("--max-upload-size", help="Maximum upload size (e.g., 100MB, 1GB)")
-def config_set(project_id, bucket, credentials, default_expiry, max_upload_size):
+def config_set(project_id, bucket, default_expiry, max_upload_size):
     """Set configuration values."""
     config_manager = ConfigManager()
     
@@ -61,7 +59,13 @@ def config_set(project_id, bucket, credentials, default_expiry, max_upload_size)
     try:
         current_config = config_manager.get_config().model_dump()
     except ValueError:
-        current_config = {}
+        # No existing config, start with defaults
+        current_config = {
+            "project_id": "",
+            "bucket_name": "",
+            "default_expiry": "1h",
+            "max_upload_size": "100MB"
+        }
     
     # Update with provided values
     updates = {}
@@ -69,12 +73,6 @@ def config_set(project_id, bucket, credentials, default_expiry, max_upload_size)
         updates["project_id"] = project_id
     if bucket:
         updates["bucket_name"] = bucket
-    if credentials:
-        credentials_path = Path(credentials).expanduser().absolute()
-        if not credentials_path.exists():
-            console.print(f"[red]Credentials file not found: {credentials}[/red]")
-            sys.exit(1)
-        updates["credentials_path"] = str(credentials_path)
     if default_expiry:
         # Validate expiry format
         try:
@@ -201,12 +199,9 @@ def accept_upload(object_name, prefix, expires, max_size, content_type, success_
     gcs_client = get_gcs_client(config_manager)
     config = config_manager.get_config()
     
-    # Determine object name
+    # Determine upload type
     if not object_name and not prefix:
         object_name = click.prompt("Enter object name/path for the upload")
-    elif not object_name and prefix:
-        filename = click.prompt("Enter filename") 
-        object_name = f"{prefix.rstrip('/')}/{filename}"
     
     # Parse expiration
     expires_str = expires or config.default_expiry
@@ -236,6 +231,7 @@ def accept_upload(object_name, prefix, expires, max_size, content_type, success_
             
             result = gcs_client.generate_upload_url(
                 object_name=object_name,
+                prefix=prefix,
                 expires_in=expires_delta,
                 max_size_bytes=max_size_bytes,
                 content_type=content_type,
@@ -255,7 +251,8 @@ def accept_upload(object_name, prefix, expires, max_size, content_type, success_
         
         if show_curl:
             console.print("\n[bold]Curl Command:[/bold]")
-            console.print(f"[dim]{result['curl_command']}[/dim]")
+            # Use plain print to avoid Rich truncation of very long lines
+            print(result['curl_command'])
         
         if show_form:
             console.print("\n[bold]HTML Form:[/bold]")

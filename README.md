@@ -21,14 +21,13 @@ pip install securefileshare
 
 ## Quick Start
 
-### 1. Configure GCS Access
+### 1. Authenticate with Google Cloud
 
 ```bash
-# Set up your Google Cloud project and bucket
-secshare config set --project-id my-project --bucket my-secure-bucket --credentials /path/to/service-account.json
+# Authenticate with your Google Cloud account
+gcloud auth application-default login
 
-# Or use environment variables
-export GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json
+# Set your project and bucket
 secshare config set --project-id my-project --bucket my-secure-bucket
 ```
 
@@ -61,7 +60,7 @@ secshare accept-upload --prefix "uploads/" --expires 1h --max-size 100MB
 
 ```bash
 # Set configuration
-secshare config set --project-id PROJECT_ID --bucket BUCKET_NAME --credentials PATH
+secshare config set --project-id PROJECT_ID --bucket BUCKET_NAME
 
 # View current configuration
 secshare config show
@@ -79,10 +78,6 @@ secshare share FILE [FILES...] [OPTIONS]
 # Options:
 --expires DURATION     # Expiration time (1m, 30m, 1h, 24h, 7d)
 --recursive, -r         # Include subdirectories
---qr                    # Generate QR code
---ip-restrict IP        # Restrict access to specific IP
---short-url             # Generate shortened URL
---password PASS         # Add password protection
 ```
 
 ### Upload URLs
@@ -97,7 +92,10 @@ secshare accept-upload [OPTIONS]
 --expires DURATION      # URL expiration time
 --max-size SIZE         # Maximum upload size (10MB, 1GB, etc.)
 --content-type TYPE     # Restrict file type (image/*, application/pdf)
---notify EMAIL          # Email notification on upload
+--show-curl             # Display curl command for upload
+
+# Example: Generate upload URL with curl command
+secshare accept-upload --prefix "documents/" --expires 2h --max-size 100MB --show-curl
 ```
 
 ### File Management
@@ -113,86 +111,95 @@ secshare list [--prefix PATH]
 secshare download OBJECT_NAME [--output PATH]
 ```
 
-### Share Management
-
-```bash
-# List active shares
-secshare list-shares
-
-# Revoke a share
-secshare revoke-share SHARE_ID
-
-# Clean up expired shares
-secshare cleanup
-```
 
 ## Configuration
 
-### Service Account Setup
+### Setup with Service Account Impersonation (Recommended)
 
-#### Option 1: Using gcloud CLI (Recommended)
+For organizations with security policies that prevent service account key creation, use impersonation:
 
 ```bash
-# Set your project ID and bucket name
-PROJECT_ID="your-project-id"
-BUCKET_NAME="your-bucket-name"
-
-# Create service account
+# 1. Create a service account
 gcloud iam service-accounts create secshare-service-account \
-    --display-name="SecureFileShare Service Account" \
-    --description="Service account for SecureFileShare CLI tool"
+  --display-name="Secure File Share Service Account"
 
-# Grant Storage permissions (choose appropriate role)
-gcloud projects add-iam-policy-binding $PROJECT_ID \
-    --member="serviceAccount:secshare-service-account@$PROJECT_ID.iam.gserviceaccount.com" \
-    --role="roles/storage.objectAdmin"
+# 2. Grant necessary permissions to the service account
+gcloud projects add-iam-policy-binding YOUR_PROJECT_ID \
+  --member="serviceAccount:secshare-service-account@YOUR_PROJECT_ID.iam.gserviceaccount.com" \
+  --role="roles/storage.objectAdmin"
 
-# Create and download JSON key
-gcloud iam service-accounts keys create ~/secshare-key.json \
-    --iam-account=secshare-service-account@$PROJECT_ID.iam.gserviceaccount.com
+gcloud projects add-iam-policy-binding YOUR_PROJECT_ID \
+  --member="serviceAccount:secshare-service-account@YOUR_PROJECT_ID.iam.gserviceaccount.com" \
+  --role="roles/iam.serviceAccountTokenCreator"
 
-# Configure SecureFileShare
-secshare config set \
-    --project-id $PROJECT_ID \
-    --bucket $BUCKET_NAME \
-    --credentials ~/secshare-key.json
+# 3. Grant yourself permission to impersonate the service account
+gcloud iam service-accounts add-iam-policy-binding secshare-service-account@YOUR_PROJECT_ID.iam.gserviceaccount.com \
+  --member="user:your-email@domain.com" \
+  --role="roles/iam.serviceAccountTokenCreator"
+
+# 4. Authenticate with impersonation
+gcloud auth application-default login --impersonate-service-account=secshare-service-account@YOUR_PROJECT_ID.iam.gserviceaccount.com
+
+# 5. Set your project and bucket
+secshare config set --project-id YOUR_PROJECT_ID --bucket YOUR_BUCKET_NAME
+
+# 6. Test the configuration
+secshare config test
+```
+
+**Important**: After making IAM changes or executing the gcloud commands above, you must re-authenticate for the impersonation to work properly:
+
+```bash
+gcloud auth application-default login --impersonate-service-account=secshare-service-account@YOUR_PROJECT_ID.iam.gserviceaccount.com
+```
+
+### Alternative Setup with Application Default Credentials
+
+For development environments without org policies:
+
+```bash
+# Authenticate with your Google Cloud account
+gcloud auth application-default login
+
+# Make sure you're not impersonating any service account
+gcloud config unset auth/impersonate_service_account
+
+# Set your project and bucket
+secshare config set --project-id YOUR_PROJECT_ID --bucket YOUR_BUCKET_NAME
 
 # Test the configuration
 secshare config test
 ```
 
-#### Option 2: Service Account Impersonation (No JSON file)
+### Prerequisites
 
-```bash
-# Use your user credentials to impersonate the service account
-gcloud auth application-default login --impersonate-service-account=secshare-service-account@PROJECT_ID.iam.gserviceaccount.com
-
-# Configure without credentials file
-secshare config set --project-id PROJECT_ID --bucket BUCKET_NAME
-```
-
-#### Option 3: Manual Setup (Google Cloud Console)
-
-1. Create a Google Cloud project
-2. Enable the Cloud Storage API
-3. Create a service account with Storage Admin role
-4. Download the service account JSON key
-5. Configure SecureFileShare with the credentials
+1. Install gcloud CLI
+2. Have a Google Cloud project with billing enabled
+3. Enable the Cloud Storage API
+4. Create a GCS bucket
+5. Ensure your user account has Storage Object Admin permissions on the bucket (or use service account impersonation)
 
 ### Required IAM Permissions
 
-Your service account needs these permissions:
+For service account impersonation, the service account needs:
 
 - `storage.objects.create`
 - `storage.objects.delete`
 - `storage.objects.get`
 - `storage.objects.list`
 - `storage.buckets.get`
+- `iam.serviceAccounts.signBlob` (for generating signed URLs)
+
+For direct user access, your user account needs the same permissions on the bucket:
+
+```bash
+# Grant yourself Storage Object Admin on the bucket
+gsutil iam ch user:your-email@domain.com:objectAdmin gs://your-bucket-name
+```
 
 ### Environment Variables
 
 ```bash
-export GOOGLE_APPLICATION_CREDENTIALS=/path/to/service-account.json
 export SECSHARE_PROJECT_ID=my-project
 export SECSHARE_BUCKET=my-bucket
 export SECSHARE_DEFAULT_EXPIRY=1h
@@ -204,29 +211,22 @@ export SECSHARE_DEFAULT_EXPIRY=1h
 
 - IAM-based bucket permissions
 - Signed URLs with cryptographic verification
-- IP address restrictions (optional)
-- Password protection (optional)
 
 ### Data Protection
 
 - Client-side file integrity verification
-- Optional client-side encryption
-- Secure credential storage using system keyring
 - Audit logging of all operations
 
 ### URL Security
 
 - Configurable expiration times
-- Automatic cleanup of expired URLs
-- Rate limiting for URL generation
-- Revocation capabilities
 
 ## Examples
 
 ### Share a presentation with colleagues
 
 ```bash
-secshare share presentation.pptx --expires 2h --qr
+secshare share presentation.pptx --expires 2h
 ```
 
 ### Accept contract uploads from clients
@@ -238,13 +238,7 @@ secshare accept-upload --prefix "contracts/" --expires 24h --max-size 50MB --con
 ### Share vacation photos with family
 
 ```bash
-secshare share vacation-photos/ --recursive --expires 7d --short-url
-```
-
-### Emergency document sharing with IP restriction
-
-```bash
-secshare share emergency-doc.pdf --expires 30m --ip-restrict 203.0.113.1
+secshare share vacation-photos/ --recursive --expires 7d
 ```
 
 ## Dependencies
@@ -257,12 +251,6 @@ secshare share emergency-doc.pdf --expires 30m --ip-restrict 203.0.113.1
 - `pydantic` - Configuration validation
 - `cryptography` - Additional security utilities
 
-### Optional Dependencies
-
-- `qrcode[pil]` - QR code generation
-- `pyshorteners` - URL shortening
-- `keyring` - Secure credential storage
-- `schedule` - Automated cleanup
 
 ## Development
 
@@ -291,12 +279,37 @@ ruff check src/
 
 ## Security Considerations
 
-- Never commit service account keys to version control
-- Regularly rotate service account keys
-- Use minimal IAM permissions for service accounts
+- Use minimal IAM permissions for your user account
 - Monitor bucket access logs for unusual activity
 - Set appropriate expiration times for shared URLs
-- Use IP restrictions for sensitive documents
+- Regularly review and rotate your authentication tokens
+- Enable audit logging on your GCS bucket
+
+## Roadmap
+
+The following features are planned for future releases:
+
+### Enhanced Security Features
+- **IP address restrictions**: Restrict access to specific IP addresses (`--ip-restrict`)
+- **Password protection**: Add password protection to shared URLs (`--password`)
+- **Client-side encryption**: Optional client-side file encryption
+- **Secure credential storage**: Integration with system keyring
+
+### Advanced Sharing Features
+- **QR code generation**: Generate QR codes for easy mobile sharing (`--qr`)
+- **URL shortening**: Generate shortened URLs for easier sharing (`--short-url`)
+- **Email notifications**: Notify users when files are uploaded (`--notify`)
+
+### Share Management
+- **Share tracking**: List and manage active shares (`secshare list-shares`)
+- **Share revocation**: Revoke access to existing shares (`secshare revoke-share`)
+- **Automated cleanup**: Clean up expired shares (`secshare cleanup`)
+- **Rate limiting**: Prevent abuse with URL generation rate limits
+
+### Additional Features
+- **Audit logging**: Enhanced logging of all operations
+- **Automated cleanup**: Schedule-based cleanup of expired URLs
+- **Share analytics**: Track download/upload statistics
 
 ## Troubleshooting
 
@@ -305,9 +318,10 @@ ruff check src/
 **Authentication Error**
 
 ```bash
-# Verify credentials
+# Re-authenticate and test
+gcloud auth application-default login
+gcloud config unset auth/impersonate_service_account
 secshare config test
-gcloud auth application-default print-access-token
 ```
 
 **Permission Denied**
@@ -317,12 +331,6 @@ gcloud auth application-default print-access-token
 gsutil iam get gs://your-bucket
 ```
 
-**Expired URLs**
-
-```bash
-# Clean up expired shares
-secshare cleanup
-```
 
 ## Contributing
 
