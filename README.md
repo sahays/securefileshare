@@ -24,24 +24,28 @@ pip install securefileshare
 ### 1. Authenticate with Google Cloud
 
 ```bash
-# Authenticate with your Google Cloud account
-gcloud auth application-default login
+# Authenticate with service account impersonation
+gcloud auth application-default login --impersonate-service-account=secshare-service-account@YOUR_PROJECT_ID.iam.gserviceaccount.com
 
-# Set your project and bucket
-secshare config set --project-id my-project --bucket my-secure-bucket
+# Configuration is automatically loaded from config.json in project root
+secshare config show
 ```
 
-### 2. Share Existing Files
+### 2. Share Files from GCS Bucket
 
 ```bash
-# Share a single file with 1-hour expiration
-secshare share document.pdf --expires 1h
+# First, see what objects are in your bucket
+secshare list
 
-# Share multiple files with custom expiration
-secshare share *.jpg --expires 24h
+# Share a single object with 1-hour expiration
+secshare share reports/quarterly-report.pdf --expires 1h
 
-# Share a folder recursively
-secshare share photos/ --expires 2d --recursive
+# Share multiple objects with custom expiration  
+secshare share data/file1.csv data/file2.csv docs/readme.txt --expires 24h
+
+# Share objects from a specific folder/prefix
+secshare list --prefix "uploads/"  # List objects first
+secshare share uploads/document1.pdf uploads/document2.pdf --expires 2d
 ```
 
 ### 3. Accept File Uploads
@@ -59,26 +63,32 @@ secshare accept-upload --prefix "uploads/" --expires 1h --max-size 100MB
 ### Configuration
 
 ```bash
-# Set configuration
-secshare config set --project-id PROJECT_ID --bucket BUCKET_NAME
-
-# View current configuration
+# View current configuration (loaded from config.json)
 secshare config show
 
 # Test configuration
 secshare config test
+
+# Update configuration if needed
+secshare config set --project-id PROJECT_ID --bucket BUCKET_NAME
 ```
 
 ### Sharing Files (Download URLs)
 
 ```bash
-# Basic file sharing
-secshare share FILE [FILES...] [OPTIONS]
+# Basic file sharing - share objects already in your GCS bucket
+secshare share OBJECT_NAME [OBJECT_NAMES...] [OPTIONS]
 
 # Options:
 --expires DURATION     # Expiration time (1m, 30m, 1h, 24h, 7d)
---recursive, -r         # Include subdirectories
+
+# Examples:
+secshare list                                              # List bucket objects first
+secshare share reports/quarterly.pdf data/sales.csv --expires 1h    # Share specific objects
+secshare share uploads/doc1.pdf uploads/doc2.pdf --expires 2h       # Share objects with paths
 ```
+
+**Note**: The `share` command works with objects already stored in your GCS bucket, not local files. Use `secshare list` to see available objects.
 
 ### Upload URLs
 
@@ -101,18 +111,38 @@ secshare accept-upload --prefix "documents/" --expires 2h --max-size 100MB --sho
 ### File Management
 
 ```bash
-# Upload files directly
+# Upload local files to bucket
 secshare upload FILE [FILES...] --path "folder/"
 
-# List bucket contents
+# List objects in bucket
 secshare list [--prefix PATH]
 
-# Download files
+# Download objects from bucket
 secshare download OBJECT_NAME [--output PATH]
 ```
 
+**Note**: 
+- `upload` works with local files → uploads them to GCS bucket
+- `share` works with GCS objects → generates download URLs for objects already in bucket
+- `list` shows objects currently in your GCS bucket
+
 
 ## Configuration
+
+### Project Configuration File
+
+Create a `config.json` file in your project root with your settings:
+
+```json
+{
+  "project_id": "your-gcp-project-id",
+  "bucket_name": "your-gcs-bucket-name",
+  "default_expiry": "1h",
+  "max_upload_size": "100MB"
+}
+```
+
+The application automatically copies this configuration to `~/.secshare/config.json` when first run.
 
 ### Setup with Service Account Impersonation (Recommended)
 
@@ -140,8 +170,8 @@ gcloud iam service-accounts add-iam-policy-binding secshare-service-account@YOUR
 # 4. Authenticate with impersonation
 gcloud auth application-default login --impersonate-service-account=secshare-service-account@YOUR_PROJECT_ID.iam.gserviceaccount.com
 
-# 5. Set your project and bucket
-secshare config set --project-id YOUR_PROJECT_ID --bucket YOUR_BUCKET_NAME
+# 5. Configuration is automatically loaded from project config.json
+secshare config show
 
 # 6. Test the configuration
 secshare config test
@@ -164,8 +194,8 @@ gcloud auth application-default login
 # Make sure you're not impersonating any service account
 gcloud config unset auth/impersonate_service_account
 
-# Set your project and bucket
-secshare config set --project-id YOUR_PROJECT_ID --bucket YOUR_BUCKET_NAME
+# Configuration is automatically loaded from project config.json
+secshare config show
 
 # Test the configuration
 secshare config test
@@ -238,7 +268,11 @@ secshare accept-upload --prefix "contracts/" --expires 24h --max-size 50MB --con
 ### Share vacation photos with family
 
 ```bash
-secshare share vacation-photos/ --recursive --expires 7d
+# First list photos in the photos folder
+secshare list --prefix "photos/"
+
+# Then share the specific photo objects (based on what you see in the list)
+secshare share photos/beach.jpg photos/sunset.jpg photos/family.jpg --expires 7d
 ```
 
 ## Dependencies
@@ -296,6 +330,7 @@ The following features are planned for future releases:
 - **Secure credential storage**: Integration with system keyring
 
 ### Advanced Sharing Features
+- **Recursive directory sharing**: Share entire directory trees with `--recursive` flag
 - **QR code generation**: Generate QR codes for easy mobile sharing (`--qr`)
 - **URL shortening**: Generate shortened URLs for easier sharing (`--short-url`)
 - **Email notifications**: Notify users when files are uploaded (`--notify`)

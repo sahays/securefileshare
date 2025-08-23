@@ -1,4 +1,6 @@
 output
+myconfig.json
+
 
 # Python
 __pycache__/

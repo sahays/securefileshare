@@ -54,6 +54,9 @@ class ConfigManager:
         """Load configuration from file and environment."""
         config_data = {}
         
+        # Check for project root config and copy if needed
+        self._check_project_config()
+        
         # Load from file if exists
         if self.config_file.exists():
             try:
@@ -80,6 +83,34 @@ class ConfigManager:
             return Config(**final_config)
         except Exception as e:
             raise ValueError(f"Invalid configuration: {e}")
+    
+    def _check_project_config(self) -> None:
+        """Check for config.json in project root and copy to user config if user config doesn't exist."""
+        if self.config_file.exists():
+            return  # User config already exists, don't override
+        
+        # Look for config.json in current working directory and parent directories
+        current_dir = Path.cwd()
+        for parent in [current_dir] + list(current_dir.parents):
+            project_config = parent / "config.json"
+            if project_config.exists():
+                try:
+                    # Create config directory if it doesn't exist
+                    self.config_dir.mkdir(parents=True, exist_ok=True)
+                    
+                    # Copy project config to user config
+                    with open(project_config, 'r') as src:
+                        config_data = json.load(src)
+                    
+                    with open(self.config_file, 'w') as dst:
+                        json.dump(config_data, dst, indent=2)
+                    
+                    print(f"Copied configuration from {project_config} to {self.config_file}")
+                    break
+                    
+                except (json.JSONDecodeError, IOError) as e:
+                    print(f"Warning: Failed to copy config from {project_config}: {e}")
+                    continue
     
     def save_config(self, config: Config) -> None:
         """Save configuration to file."""
