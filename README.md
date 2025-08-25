@@ -81,11 +81,13 @@ secshare share OBJECT_NAME [OBJECT_NAMES...] [OPTIONS]
 
 # Options:
 --expires DURATION     # Expiration time (1m, 30m, 1h, 24h, 7d)
+--show-curl             # Display curl commands for download
 
 # Examples:
 secshare list                                              # List bucket objects first
 secshare share reports/quarterly.pdf data/sales.csv --expires 1h    # Share specific objects
 secshare share uploads/doc1.pdf uploads/doc2.pdf --expires 2h       # Share objects with paths
+secshare share data/report.csv --expires 1h --show-curl             # Share with curl command
 ```
 
 **Note**: The `share` command works with objects already stored in your GCS bucket, not local files. Use `secshare list` to see available objects.

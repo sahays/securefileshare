@@ -268,7 +268,8 @@ def accept_upload(object_name, prefix, expires, max_size, content_type, success_
 @click.option("--expires", help="Expiration time (e.g., 30m, 1h, 2d)")
 @click.option("--disposition", default="attachment", type=click.Choice(["attachment", "inline"]), 
               help="Content disposition")
-def share(objects, expires, disposition):
+@click.option("--show-curl", is_flag=True, help="Show curl commands for download")
+def share(objects, expires, disposition, show_curl):
     """Generate download URLs for existing objects."""
     config_manager = ConfigManager()
     gcs_client = get_gcs_client(config_manager)
@@ -322,6 +323,11 @@ def share(objects, expires, disposition):
                 f"[bold]Expires At:[/bold] {result['expires_at']}",
                 title="Download URL Generated"
             ))
+            
+            # Show curl command if requested
+            if show_curl:
+                filename = result['object_name'].split('/')[-1]  # Get filename from path
+                print(f"\nCurl command:\ncurl -o \"{filename}\" \"{result['download_url']}\"")
         else:
             table = Table(title="Generated Download URLs")
             table.add_column("Object", style="cyan")
@@ -338,6 +344,19 @@ def share(objects, expires, disposition):
                 )
             
             console.print(table)
+            
+        # Show curl commands if requested
+        if show_curl:
+            if len(results) == 1:
+                print(f"\nCurl command:\ncurl -O \"{results[0]['download_url']}\"")
+            else:
+                print("\nCurl commands:")
+                for i, result in enumerate(results, 1):
+                    filename = result['object_name'].split('/')[-1]  # Get filename from path
+                    print(f"# Download {result['object_name']}")
+                    print(f"curl -o \"{filename}\" \"{result['download_url']}\"")
+                    if i < len(results):
+                        print()
             
     except Exception as e:
         console.print(f"[red]Failed to generate download URLs: {e}[/red]")
